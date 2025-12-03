@@ -20,19 +20,47 @@ st.set_page_config(page_title="CWA Temperature Forecast", layout="wide")
 
 st.title("CWA — 溫度與預測")
 
+# Small visual polish: add a CWA-like header bar and light theme tweaks
+st.markdown(
+        """
+        <style>
+        .cwa-header {background: linear-gradient(90deg,#003366,#0077cc); padding: 12px 18px; border-radius:8px; color: white;}
+        .cwa-sub {color: #eef6ff; font-size:0.9rem}
+        .stButton>button {background-color: #0077cc; color: white}
+        </style>
+        <div class="cwa-header">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <div style="font-weight:700; font-size:1.15rem">中央氣象署 — 溫度與預報示範</div>
+                <div class="cwa-sub">示範用資料 &middot; 非官方呈現</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+)
+
 # Initialize DB (data.db in project)
 init_db(DEFAULT_DB)
 
+# Default stations API URL (will be used to prefill sidebar)
+STATION_DEFAULT_URL = "https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0001-001?Authorization=CWA-089BD464-7FD8-4B0B-A7C2-D8F8DE7C3C8F&downloadType=WEB&format=JSON"
+
 with st.sidebar:
     st.header("資料來源 / 設定")
-    tab_choice = st.radio("資料類型", ("觀測站 (Observations)", "農業預報 (Forecasts)"))
-    api_url = st.text_input("API URL", value=DEFAULT_URL if tab_choice.endswith("Forecasts)") else "")
-    # Provide separate URL field for stations
-    station_url = st.text_input("Stations API URL", value="")
+    st.markdown("### 資料來源 / 設定")
+    api_url = st.text_input("農業預報 API URL", value=DEFAULT_URL)
+    # Provide separate URL field for stations (prefill with default)
+    station_url = st.text_input("觀測站 API URL", value=STATION_DEFAULT_URL)
     uploaded = st.file_uploader("或上傳本機 JSON 檔 (可供解析)")
     insecure = st.checkbox("Disable SSL verification (測試用)", value=True)
     auto_update = st.checkbox("自動更新 (每次啟動時自動抓取，預設勾選)", value=True)
     refresh = st.button("手動更新 / Fetch")
+    # Read uploaded file once and reuse bytes (UploadedFile.read() is a one-time stream)
+    uploaded_bytes = None
+    if uploaded is not None:
+        try:
+            uploaded_bytes = uploaded.read()
+        except Exception:
+            uploaded_bytes = None
 
 
 @st.cache_data(ttl=180)
@@ -126,53 +154,54 @@ STATION_DEFAULT_URL = "https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A000
 
 if auto_update and (not st.session_state["auto_update_done"]):
     st.session_state["auto_update_done"] = True
-    # perform update depending on selected tab
+    # perform update for both forecasts and stations
     try:
-        if tab_choice == "觀測站 (Observations)":
-            url_to_use = station_url or STATION_DEFAULT_URL
-            stats = fetch_and_persist_stations(url_to_use, insecure, uploaded.read() if uploaded is not None else None)
-            st.sidebar.info(f"自動更新(觀測站) 已完成：解析 {stats['parsed']} 筆，嘗試寫入 {stats['inserted']} 筆")
+        # stations
+        url_st = station_url or STATION_DEFAULT_URL
+        stats_s = fetch_and_persist_stations(url_st, insecure, uploaded_bytes)
+        st.sidebar.info(f"自動更新(觀測站) 已完成：解析 {stats_s['parsed']} 筆，嘗試寫入 {stats_s['inserted']} 筆")
+        # forecasts
+        url_f = api_url or DEFAULT_URL
+        stats_f = fetch_and_persist_forecasts(url_f, insecure)
+        if "error" in stats_f:
+            st.sidebar.error(f"自動更新(預報) 失敗：{stats_f['error']}")
         else:
-            url_to_use = api_url or DEFAULT_URL
-            stats = fetch_and_persist_forecasts(url_to_use, insecure)
-            if "error" in stats:
-                st.sidebar.error(f"自動更新(預報) 失敗：{stats['error']}")
-            else:
-                st.sidebar.info(f"自動更新(預報) 已完成：解析 {stats['parsed']} 筆，嘗試寫入 {stats['inserted']} 筆")
+            st.sidebar.info(f"自動更新(預報) 已完成：解析 {stats_f['parsed']} 筆，嘗試寫入 {stats_f['inserted']} 筆")
     except Exception as e:
         st.sidebar.error(f"自動更新時發生例外：{e}")
 
 
-# Manual refresh handling
+# Manual refresh handling: run both stations and forecasts
 if refresh:
     try:
-        if tab_choice == "觀測站 (Observations)":
-            url_to_use = station_url or STATION_DEFAULT_URL
-            stats = fetch_and_persist_stations(url_to_use, insecure, uploaded.read() if uploaded is not None else None)
-            st.sidebar.success(f"手動更新完成(觀測站)：解析 {stats['parsed']} 筆，嘗試寫入 {stats['inserted']} 筆")
+        # stations
+        url_st = station_url or STATION_DEFAULT_URL
+        stats_s = fetch_and_persist_stations(url_st, insecure, uploaded_bytes)
+        st.sidebar.success(f"手動更新完成(觀測站)：解析 {stats_s['parsed']} 筆，嘗試寫入 {stats_s['inserted']} 筆")
+        # forecasts
+        url_f = api_url or DEFAULT_URL
+        stats_f = fetch_and_persist_forecasts(url_f, insecure)
+        if "error" in stats_f:
+            st.sidebar.error(f"手動更新(預報) 失敗：{stats_f['error']}")
         else:
-            url_to_use = api_url or DEFAULT_URL
-            stats = fetch_and_persist_forecasts(url_to_use, insecure)
-            if "error" in stats:
-                st.sidebar.error(f"手動更新(預報) 失敗：{stats['error']}")
-            else:
-                st.sidebar.success(f"手動更新完成(預報)：解析 {stats['parsed']} 筆，嘗試寫入 {stats['inserted']} 筆")
+            st.sidebar.success(f"手動更新完成(預報)：解析 {stats_f['parsed']} 筆，嘗試寫入 {stats_f['inserted']} 筆")
     except Exception as e:
         st.sidebar.error(f"手動更新時發生例外：{e}")
 
 
-if tab_choice == "農業預報 (Forecasts)":
-    records = load_forecasts(api_url, insecure)
-    if not records:
-        st.warning("找不到任何預報位置，請確認 API URL 或上傳正確 JSON。")
-        st.stop()
-
+# --- Forecasts section ---
+st.subheader("農業預報 (Forecasts)")
+records = load_forecasts(api_url, insecure)
+if not records:
+    st.warning("找不到任何預報位置，請確認 API URL 或上傳正確 JSON。")
+else:
     # Persist forecasts to DB (insert per day label)
     for r in records:
         loc = r.get("locationName") or "-"
         # iterate over max_daily if present, otherwise over min_daily
         if r.get("max_daily"):
             for i, (lbl, val) in enumerate(r.get("max_daily", [])):
+                # prefer dataDate-like labels if present
                 day_label = lbl or f"day{i+1}"
                 try:
                     maxv = float(val) if val is not None else None
@@ -231,35 +260,37 @@ if tab_choice == "農業預報 (Forecasts)":
         st.dataframe(df_fore)
 
         if not df_fore.empty:
-            chart = alt.Chart(df_fore.reset_index()).transform_fold(
-                ["max", "min"], as_=["type", "temperature"]
-            ).mark_line(point=True).encode(
+            # Melt dataframe in pandas to avoid Altair validation issues with transforms
+            df_melt = df_fore.reset_index().melt(
+                id_vars=["index", "day"], value_vars=["max", "min"], var_name="series", value_name="temperature"
+            )
+            chart = alt.Chart(df_melt).mark_line(point=True).encode(
                 x=alt.X("index:O", title="Day"),
                 y=alt.Y("temperature:Q", title="Temperature (°C)"),
-                color="type:N",
-                tooltip=["index", "type", "temperature"],
+                color=alt.Color("series:N", title="Series"),
+                tooltip=["index", "series", "temperature"],
             ).properties(height=360)
 
             st.altair_chart(chart, use_container_width=True)
 
     st.markdown("---")
     st.caption("Data from CWA F-A0010-001 (agricultural forecast). 用於示範預報顯示。")
+    # small hint
+    st.info("提示：可在側邊欄更換 API URL 或上傳 JSON 檔測試。若要上線請使用外部 DB 以避免資料流失。")
 
+# --- Observations section ---
+st.header("觀測站即時觀測")
+stations = []
+if uploaded_bytes is not None:
+    stations = load_stations_from_json_bytes(uploaded_bytes)
+elif station_url:
+    stations = load_stations_from_url(station_url, insecure)
+elif refresh and not station_url:
+    st.info("請在側邊欄填入 Stations API URL 或上傳 JSON 檔以抓取觀測站資料。")
+
+if not stations:
+    st.warning("目前尚無觀測站資料。請提供 Stations API URL 或上傳 JSON 檔。")
 else:
-    # Observations tab
-    st.header("觀測站即時觀測")
-    stations = []
-    if uploaded is not None:
-        stations = load_stations_from_json_bytes(uploaded.read())
-    elif station_url:
-        stations = load_stations_from_url(station_url, insecure)
-    elif refresh and not station_url:
-        st.info("請在側邊欄填入 Stations API URL 或上傳 JSON 檔以抓取觀測站資料。")
-
-    if not stations:
-        st.warning("目前尚無觀測站資料。請提供 Stations API URL 或上傳 JSON 檔。")
-        st.stop()
-
     # Persist station observations to DB, then read back recent rows for display
     for s in stations:
         try:
@@ -279,6 +310,9 @@ else:
         # Streamlit's st.map expects latitude & longitude columns; pass lat/lon
         st.map(map_df[["lat", "lon"]])
 
+    # Top 4 hot/cold cards with CWA-like accent color
+    st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
+
     st.subheader("觀測站清單")
     st.dataframe(df)
 
@@ -291,6 +325,7 @@ else:
         for i, col in enumerate(cols):
             if i < len(top_hot):
                 row = top_hot.loc[i]
+                # color delta using small span (Streamlit metric doesn't support color directly)
                 col.metric(label=f"熱點 {i+1}", value=f"{row['station']}", delta=f"{row['temp']} °C")
 
     st.markdown("---")

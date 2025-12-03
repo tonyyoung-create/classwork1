@@ -65,81 +65,82 @@ How to run (recap)
 1. Create a virtual environment and install dependencies:
 
    pip install -r requirements.txt
+# CWA Temperature Extractor
 
-2. Run the Streamlit app locally (development):
+This project fetches CWA open-data (F-A0010-001 and O-A0001-001), parses forecast and station observation temperature values, and provides a Streamlit UI to view and persist them to a local `data.db` (SQLite).
 
-   streamlit run streamlit_app.py
+Features
+ - Parse agricultural forecasts (F-A0010-001) and extract per-location daily MaxT/MinT.
+ - Parse station observations (O-A0001-001) and extract stationName, obsTime, temperature, latitude and longitude.
+ - Streamlit UI: forecasts preview + per-location plots, observations map and table.
+ - Local persistence to `data.db` with unique constraints to avoid duplicates.
 
-3. In the sidebar:
-   - Choose "觀測站 (Observations)" or "農業預報 (Forecasts)".
-   - Provide the appropriate API URL or upload a JSON file.
-   - Use the "手動更新 / Fetch" button to immediately fetch and persist to `data.db`.
-   - Toggle "自動更新" to let the app fetch once on session start.
+How to run
+---------
 
-If you plan to deploy to Streamlit Cloud and need persistent storage, I recommend switching to a hosted Postgres database and providing its connection via environment variable; I can help implement that.
+1. Create a venv and install dependencies:
 
-GitHub + Streamlit Cloud 部署指南 (PowerShell 範例)
--------------------------------------------------
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-以下步驟示範如何把此專案推到 GitHub，然後在 Streamlit Cloud 建立 app 並部署：
+2. Run the Streamlit app locally:
 
-1) 在本機把檔案加入 git 並 commit
+```powershell
+streamlit run .\streamlit_app.py
+```
 
-   # 在專案根目錄（Windows PowerShell）
-   git init
-   git add .
-   git commit -m "Initial commit: CWA Streamlit app"
+3. Sidebar usage
+ - The sidebar contains two API URL inputs (預設已填入 Forecasts 和 Stations URLs), an "Disable SSL verification (測試用)" checkbox, an "自動更新" checkbox, and a "手動更新 / Fetch" button. Both Forecasts and Observations are shown on the same page.
 
-2) 在 GitHub 建立一個新的 repository（例如：cwa-streamlit）
-   - 登入 GitHub → New repository → 選擇私人或公開 → Create repository
+Troubleshooting
+---------------
 
-3) 將本地 repo 推上 GitHub（把 <REMOTE_URL> 換成你 GitHub repo 的 URL）
+- JSON parse error: "Expecting value: line 1 column 1 (char 0)"
+  - Cause: commonly happens if an uploaded file stream is consumed twice, or if the remote API returned an empty or non-JSON body (HTML error page).
+  - Fixes:
+    - Re-upload the JSON file (the app now reads the uploaded file once and reuses bytes).
+    - Run `test_fetch.py` to see the HTTP result and a preview of the response content.
 
-   git remote add origin <REMOTE_URL>
-   git branch -M main
-   git push -u origin main
+- SSL / network issues
+  - If you see SSL warnings, enable the "Disable SSL verification (測試用)" checkbox for testing only. For production, install proper CA certificates / avoid disabling SSL.
 
-4) 在 Streamlit Cloud 建立 app
-   - 登入 https://streamlit.io/cloud
-   - 點 "New app" → 連結你的 GitHub 帳號 → 選擇剛剛的 repository 與 branch（main）
-   - 設定 "Main file path" 為 `streamlit_app.py`
-   - 在 "Advanced settings" 或 "Secrets / Environment variables" (視 Streamlit Cloud 介面位置) 設定環境變數：
-     - 若你要用外部 Postgres，新增 `DATABASE_URL` (例如：postgres://USER:PASS@HOST:PORT/DB)
-     - 若仍使用 SQLite，注意：Streamlit Cloud 的檔案系統為 ephemeral，`data.db` 不保證永久保留；僅適合短期或測試用。
+- API authorization / 403
+  - Verify your Authorization token. If the API returns HTML or 403, the token may be invalid or your IP is blocked.
 
-5) 部署與檢查
-   - 按 Deploy，等待 build 完成（requirements.txt 會被用來安裝依賴）
-   - 在 app 側邊欄填入 API URL 或上傳測試 JSON，按 "手動更新 / Fetch" 測試寫入功能
+Quick tests
+-----------
 
-注意事項
- - 請不要把 `data.db` 推到 GitHub（專案已包含 `.gitignore` 忽略它）。
- - 若需要在 Streamlit Cloud 上保存歷史資料，請改用外部 DB（Postgres/Supabase）。
- - 若使用外部 DB，請將連線字串存在 Streamlit Cloud 的 Environment variables，並修改程式讀取 `DATABASE_URL`（我可以幫你改程式碼）。
+- Inspect forecast JSON structure:
 
-需要我替你做的事（可選）
-- 我可以替你：
-  1) 產生一個 ready-to-push 的 Git 操作清單（把 <REMOTE_URL> 替換成你的 GitHub URL），並在本機跑一次測試 commit（我不能代表你執行 GitHub 認證/推送）。
-  2) 幫你把 `streamlit_app.py` 改為支援 `DATABASE_URL`（Postgres），並提供 docker-compose 或 Heroku / Supabase 設定說明。
-  3) 幫你美化 UI 或加上 map popups / marker colors 等。
+```powershell
+python .\inspect_forecast.py
+```
 
+- Parse forecasts and show counts:
 
-Conversation log
-----------------
+```powershell
+python .\test_parse_forecast.py
+```
 
-Full conversation between you and the agent is included in `conversation_log.txt` in this project folder.
+- Insert forecasts into local `data.db` for debugging:
 
- 
-Streamlit app
-----------------
+```powershell
+python .\insert_forecasts_now.py
+python .\count_forecasts_verbose.py
+```
 
-1. Install dependencies:
+Notes on persistence
+--------------------
 
-   pip install -r requirements.txt
+- The app writes to `data.db` in the project root. This is convenient for local testing but not suitable for production on Streamlit Cloud (ephemeral filesystem). For durability use a hosted Postgres (Supabase/Heroku/RDS) and set `DATABASE_URL`.
 
-2. Start the Streamlit web app:
+Need help?
+-----------
 
-   streamlit run streamlit_app.py
-
-3. Use the sidebar to refresh data or toggle SSL verification if your environment blocks certificate checks.
-
-The Streamlit app shows a list of forecast locations, a table of max/min forecast values and a small plot per selected location.
+- I can:
+  - Add Postgres support and switch persistence to an external DB.
+  - Improve UI styling to match CWA look-and-feel (colors, fonts, layout).
+  - Add more robust tests and CI for deployments.

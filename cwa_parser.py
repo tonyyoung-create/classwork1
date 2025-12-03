@@ -16,9 +16,21 @@ DEFAULT_URL = (
 
 
 def fetch_json(url: str = DEFAULT_URL, insecure: bool = True, timeout: int = 15) -> Any:
-    resp = requests.get(url, timeout=timeout, verify=not insecure)
-    resp.raise_for_status()
-    return resp.json()
+    try:
+        resp = requests.get(url, timeout=timeout, verify=not insecure)
+        resp.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        # Surface network/SSL/HTTP errors with a clear message
+        raise RuntimeError(f"HTTP request failed: {e}") from e
+
+    # Try to decode JSON, and provide a helpful error if the response is not JSON
+    try:
+        return resp.json()
+    except ValueError:
+        preview = (resp.text or "")[:1000]
+        raise RuntimeError(
+            f"Response is not valid JSON (status={resp.status_code}). Content preview: {preview!r}"
+        )
 
 
 def _get_in(d: Dict, *keys):
@@ -96,8 +108,19 @@ def parse_agri_forecasts(data: Any) -> List[Dict]:
 
         elements = loc.get("weatherElements") or loc.get("weatherElement") or []
         if isinstance(elements, dict):
-            # sometimes it's a dict keyed by element name
-            elements = [elements]
+            # sometimes weatherElements is a dict keyed by element short name
+            # convert to a list of element dicts with an 'elementName' field so
+            # downstream logic can detect MaxT/MinT, Wx, etc.
+            conv = []
+            for k, v in elements.items():
+                if isinstance(v, dict):
+                    item = {"elementName": k}
+                    # merge the inner dict fields (like 'daily') into item
+                    item.update(v)
+                    conv.append(item)
+                else:
+                    conv.append({"elementName": k, "value": v})
+            elements = conv
 
         for elem in elements:
             ename = elem.get("elementName") or elem.get("element") or elem.get("name") or ""
@@ -106,7 +129,10 @@ def parse_agri_forecasts(data: Any) -> List[Dict]:
                 for d in daily:
                     # d may be {"temperature": X, ...} or {"time": ..., "temperature": X}
                     temp = d.get("temperature") if isinstance(d, dict) else None
-                    label = d.get("startTime") or d.get("time") or d.get("date") if isinstance(d, dict) else None
+                    # prefer common date keys used in F-A0010-001 like 'dataDate'
+                    label = None
+                    if isinstance(d, dict):
+                        label = d.get("dataDate") or d.get("startTime") or d.get("time") or d.get("date")
                     if temp is None:
                         # Some schemas use 'value' or plain number
                         temp = d.get("value") if isinstance(d, dict) else None
@@ -119,7 +145,10 @@ def parse_agri_forecasts(data: Any) -> List[Dict]:
                 daily = elem.get("daily") or elem.get("time") or []
                 for d in daily:
                     temp = d.get("temperature") if isinstance(d, dict) else None
-                    label = d.get("startTime") or d.get("time") or d.get("date") if isinstance(d, dict) else None
+                    # prefer dataDate for min temps as well
+                    label = None
+                    if isinstance(d, dict):
+                        label = d.get("dataDate") or d.get("startTime") or d.get("time") or d.get("date")
                     if temp is None:
                         temp = d.get("value") if isinstance(d, dict) else None
                     try:

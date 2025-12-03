@@ -44,3 +44,11 @@ Notes:
 - The project now contains: `scrape_temperature.py`, `cwa_parser.py`, `streamlit_app.py`, `cwa_db.py`, `requirements.txt`, `README.md`, `conversation_log.txt`, and test scripts (`cwa_test_insert.py`, `cwa_test_stations.py`).
 
 If you'd like the log exported in a different format (JSON, markdown with timestamps, or including the exact terminal outputs), tell me which format and I'll add it.
+
+---
+Summary of final actions performed on 2025-12-03:
+- Polished Streamlit UI with a CWA-like header and minor styling.
+- Fixed forecast parsing to use dataDate as day_label and persisted forecast day records to `data.db`.
+- Reorganized Streamlit to show Forecasts and Observations on the same page; prefilled Stations API URL.
+- Added troubleshooting instructions and quick tests to README.
+- Committed changes and prepared to push to GitHub.
